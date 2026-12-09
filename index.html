@@ -12154,7 +12154,13 @@ function filterGloss(el){const q=el.value.toLowerCase();el.nextElementSibling.qu
     if (!target && onChapter) stop();
     onChapter=target;
     originalShow(target);
-    if (location.hash && !routing) history.replaceState(history.state,'',location.pathname+location.search);
+    // NOTE (B1 fix): no history write here. The old code stripped the
+    // hash with history.replaceState whenever one was present, which
+    // rewrote the URL of the entry just entered during a popstate to
+    // '/' while a chapter was displayed, and destroyed the anchor
+    // route() needs. nav.js already re-stamps the entry being left
+    // with its correct URL in the push path, so the strip was redundant
+    // there and destructive everywhere else.
   };
   let routing=false;
   function route() {
@@ -12167,8 +12173,16 @@ function filterGloss(el){const q=el.value.toLowerCase();el.nextElementSibling.qu
     routing=true;
     try {
       const next=lesson?Number(lesson.id.slice(7)):0;
-      if (next!==current) showChapter(next);
-      target.scrollIntoView({block:'start'});
+      const alreadyThere=next===current;
+      if (!alreadyThere) showChapter(next);
+      // NOTE (B1 fix): do not scroll the chapter article into view when
+      // its chapter is already displayed. On a Back/Forward traversal
+      // the popstate handler has already restored the saved scroll, and
+      // this hashchange fires right after it — scrollIntoView here
+      // dragged the reader back to the chapter top (scrollY ~225).
+      // Section targets still scroll: that is how a section entry
+      // reaches its section, and its saved scroll is the section's.
+      if (!(alreadyThere && target===lesson)) target.scrollIntoView({block:'start'});
       if (target.matches('[data-study-target]') || target.matches('section')) {
         target.setAttribute('tabindex','-1');
         target.focus({preventScroll:true});
@@ -12198,6 +12212,37 @@ function filterGloss(el){const q=el.value.toLowerCase();el.nextElementSibling.qu
   document.addEventListener('click',e=>{
     const a=e.target.closest('a[data-study-home]');
     if(a && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && location.hash===a.hash) {e.preventDefault();route();}
+  });
+  /* Fix round 2, defect 3 — contents-list / chapter-directory section links.
+     A plain <a href="#cN-M"> inside a chapter used to navigate by fragment:
+     the hashchange -> route() path depends on the history entry, and a
+     popstate landing on a section hash (nav.js fallback only understands
+     #chapterN) routed to Home (showChapter(0)) and stripped the hash.
+     Handle the click synchronously instead: stay in the chapter (or open
+     the section's chapter), scroll to the section, and record the section
+     hash on the current entry with replaceState (state keeps its chapter
+     so a later Back/Forward to this entry restores the chapter instead
+     of Home) so refresh / deep links still land on the section via
+     route(). No fragment navigation happens, so no hashchange / popstate
+     storm. Modifier-clicks are left alone so open-in-new-tab etc. keep
+     working. Links outside article.chapter (home study links, bookmark
+     links) are untouched and keep using route(). */
+  document.addEventListener('click',e=>{
+    if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return;
+    const a=e.target.closest('a[href^="#c"]');
+    if(!a) return;
+    const lesson=a.closest('article.chapter');
+    if(!lesson) return;
+    const secId=a.hash.slice(1);
+    if(!/^c\d+-\d+$/.test(secId)) return;
+    const target=id(secId);
+    if(!target) return;
+    e.preventDefault();
+    const next=Number(lesson.id.slice(7));
+    if(next!==current) showChapter(next);
+    target.scrollIntoView({block:'start'});
+    if(target.matches('[data-study-target]')||target.matches('section')){target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
+    try{history.replaceState(Object.assign({},history.state,{chapter:next}),'','#'+secId);}catch(_){}
   });
   for (const button of [id('study-start'),id('study-start-nav')]) button.addEventListener('click',toggleStudy);
   id('study-goal').addEventListener('change',e=>{const g=Number(e.target.value); if(goals.includes(g)){stats.goal=g;write();render();}});
@@ -12500,6 +12545,18 @@ function renderDashboard() {
     const on = done.includes(n);
     el.textContent = on ? '✓ Completed' : 'Not completed yet';
     el.classList.toggle('done', on);
+  });
+  /* Fix round 2, defect 4 — the reading-toolbar "Mark as completed"
+     button ([data-wb-action="complete"]) was never re-labelled: the base
+     update() only rewrites .complete buttons and this render only rewrote
+     .wb-done-badge spans, so the toolbar button kept its original label
+     after any toggle. Sync it here — renderDashboard runs on every
+     update() (toggle, chapter open) and at page load. */
+  document.querySelectorAll('[data-wb-action="complete"]').forEach(b => {
+    const n = Number(b.dataset.chapter);
+    const on = done.includes(n);
+    b.textContent = on ? 'Completed · Undo' : 'Mark as completed';
+    b.setAttribute('aria-pressed', String(on));
   });
   renderRecent(); renderRings(done, total); renderRoadmap(done, total);
 }
