@@ -12182,7 +12182,18 @@ function filterGloss(el){const q=el.value.toLowerCase();el.nextElementSibling.qu
       // dragged the reader back to the chapter top (scrollY ~225).
       // Section targets still scroll: that is how a section entry
       // reaches its section, and its saved scroll is the section's.
-      if (!(alreadyThere && target===lesson)) target.scrollIntoView({block:'start'});
+      // NOTE (Defect 1 fix, Round 3): never scrollIntoView the chapter
+      // article itself, even when it was just opened. showChapter()
+      // already scrolled to the top (scrollTo(0,0)), which is the
+      // correct chapter landing: article below the sticky bars with
+      // the breadcrumb visible. scrollIntoView here used the article's
+      // scroll-margin-top of 0, so on a fresh load / reload / direct
+      // hash navigation it landed the article top at viewport top
+      // (scrollY = article offset, 225px at 1920px), hiding the
+      // breadcrumb under the sticky bar and clipping the H1 top.
+      // (The browser's own fragment scroll to #chapterN is covered by
+      // the article.chapter scroll-margin-top in design-system.css.)
+      if (target!==lesson) target.scrollIntoView({block:'start'});
       if (target.matches('[data-study-target]') || target.matches('section')) {
         target.setAttribute('tabindex','-1');
         target.focus({preventScroll:true});
