@@ -526,6 +526,18 @@ aside a::before {
   flex-shrink: 0;
 }
 aside a { display: flex; align-items: baseline; }
+/* Fix Round 3, Defect 2 — sidebar Punjabi squeeze (Ch 31–40).
+   Phase-04 sidebar links wrap the Punjabi gloss in <span lang="pa">, while
+   Ch 1–30 links carry the Punjabi as plain text. In a flex container every
+   child — and every text run split by an element — becomes its own flex
+   item, so a Phase-04 link is laid out as [diamond] [English…(] [span] [)]:
+   the span is blockified into a narrow right-hand column (26–105px of the
+   222px link width) and the parentheses land in different columns, which
+   scrambles the reading order ("…of ਜ਼ਰੂਰੀ )" / "(ਤੱਤ"). `display: contents`
+   dissolves the span's box, so its text joins the surrounding anonymous
+   flex item exactly as in Ch 1–30 (diamond + one text item) and wraps
+   full-width. No text, markup or other layout changes. */
+aside a span { display: contents; }
 
 /* --- Syllabus dialog --- */
 .lpa-dialog-backdrop {
@@ -684,16 +696,34 @@ aside a { display: flex; align-items: baseline; }
   background: transparent;
 }
 
+/* --- Defect 1 (Round 3): the chapter article needs a scroll-margin too ------
+   Round 2 gave scroll-margin-top to .section / .study-home / .study-anchor
+   only. A chapter article had margin 0, so both route()'s scrollIntoView
+   on a fresh load / reload and the browser's own fragment scroll to
+   #chapterN landed the article top at viewport top (scrollY = article
+   offset: 225px at 1920px, 365px at 1280px), hiding the breadcrumb under
+   the sticky bar and clipping the H1 top. The article margin is the
+   section band + 68px: the band clears the sticky bar, and the 68px
+   covers the breadcrumb row, which sits directly above the article in
+   flow and wraps for the longest titles at narrow widths (measured:
+   34px, one line, at 1920/1280px for all 40 chapters; up to 88px for
+   Chapter 40 at 801-880px). The article's document offset is bar +
+   crumbs, so the computed landing is at or below scrollY 0 in every
+   band (minimum measured slack 50px) and the browser clamps to the
+   correct chapter landing, scrollY 0. Mobile (<=800px) is untouched:
+   the nav is static there, so margin 0 is correct. */
 /* --- Defect 2b: scroll offsets must clear the whole sticky top bar --------
    Ultra-wide desktop (>=1900px): bar is 3 rows, ~195px tall. */
 @media (min-width: 1900px) {
   .section { scroll-margin-top: 212px; }
+  article.chapter { scroll-margin-top: 280px; }
   .study-home, .study-anchor { scroll-margin-top: 212px; }
   aside { top: 208px; max-height: calc(100vh - 224px); }
 }
 /* Wide desktop (1700-1899px): row 1 wraps to 2 lines, bar ~249-253px. */
 @media (min-width: 1700px) and (max-width: 1899px) {
   .section { scroll-margin-top: 266px; }
+  article.chapter { scroll-margin-top: 334px; }
   .study-home, .study-anchor { scroll-margin-top: 266px; }
   aside { top: 262px; max-height: calc(100vh - 278px); }
 }
@@ -701,6 +731,7 @@ aside a { display: flex; align-items: baseline; }
    bar ~314px. This is the band v1 left ~42-50px short. */
 @media (min-width: 1400px) and (max-width: 1699px) {
   .section { scroll-margin-top: 330px; }
+  article.chapter { scroll-margin-top: 398px; }
   .study-home, .study-anchor { scroll-margin-top: 330px; }
   aside { top: 326px; max-height: calc(100vh - 342px); }
 }
@@ -708,6 +739,7 @@ aside a { display: flex; align-items: baseline; }
    2 rows, bar ~368-371px. v1's 374px cleared this by only ~3-5px. */
 @media (min-width: 880px) and (max-width: 1399px) {
   .section { scroll-margin-top: 386px; }
+  article.chapter { scroll-margin-top: 454px; }
   .study-home, .study-anchor { scroll-margin-top: 386px; }
   aside { top: 382px; max-height: calc(100vh - 398px); }
 }
@@ -715,6 +747,7 @@ aside a { display: flex; align-items: baseline; }
    bar ~429px. v1's 374px was ~55px short here. */
 @media (min-width: 801px) and (max-width: 879px) {
   .section { scroll-margin-top: 446px; }
+  article.chapter { scroll-margin-top: 514px; }
   .study-home, .study-anchor { scroll-margin-top: 446px; }
   aside { top: 442px; max-height: calc(100vh - 458px); }
 }
