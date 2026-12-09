@@ -624,3 +624,97 @@ aside a { display: flex; align-items: baseline; }
 [data-theme="dark"] .hero { border-color: var(--border); }
 [data-theme="dark"] .diagram svg,
 [data-theme="dark"] .hero svg { filter: none; }
+
+/* ==========================================================================
+   Fix round 2 — defect 2: sticky header overlap + chapter sidebar
+   (2026-12-09, Worker C — CSS/layout only, no text changes;
+    v2 2026-12-09, Worker C2 — middle-band shortfall fix)
+   --------------------------------------------------------------------------
+   MEASURED CAUSE (desktop — see worker-c2-middle-band.md):
+   The sticky top bar is ONE <nav> holding THREE flex rows. The v1 patch
+   measured it as ~196px tall at 1920px, but that assumed row 1 holds only
+   title + Home + <select>. The verifier PROVED (jsdom parse probe, and
+   re-proved here) that #wb-search, #wb-theme and .wb-font-group, although
+   written INSIDE <select id="chapterSelect"> in the raw markup, are NOT
+   dropped by the HTML parser — the parser ejects them into the nav row
+   (HTML spec: "in select" insertion mode ignores non-option start tags,
+   so they are processed as if the select had already closed). They DO
+   render, in row 1. Worker C's "dropped, never render" was wrong.
+   Row 1 is therefore title + Home + select + search + theme + font-group,
+   and the <select> itself is far wider than either Worker C or the
+   verifier assumed: the phase-03/04 scripts append options 21-40, and the
+   longest is the 127-character Chapter 40 option (~831px of text at 14px),
+   so the select is ~873px wide (text + 18px padding + ~24px arrow).
+   Corrected row-1 minimum width is ~1790px, so row 1 wraps below viewport
+   ~1838px (not ~968px as v1 assumed, nor ~1525px as the verifier
+   estimated from a 545px select). Wrap thresholds, re-measured with
+   PIL/DejaVu (Latin) + the vendored Noto Sans Gurmukhi woff2 (Gurmukhi,
+   raqm-shaped) + greedy flex-wrap simulation (same stand-in method as
+   Worker C and the verifier; +/-10%):
+     row 1 2->1 rows at viewport ~1838px
+     .lpa-navrow 2->1 rows at viewport ~1662px
+     row 1 3->2 rows at viewport ~1371px
+     .lpa-navrow 3->2 rows at viewport ~852px
+   Bar heights by viewport (padding 28px + 12px row gaps + row heights):
+     >=~1841px: 195px (3 rows)      1662-~1840px: 249-253px (4 rows)
+     1381-1661px: 314px (5 rows)    861-1380px: 368-371px (6 rows)
+     801-860px: 429px (7 rows)
+   v1's middle band (1100-1779px, 264px) was therefore ~42-50px SHORT
+   across 1381-1661px, v1's wide band (212px) was ~37px SHORT at
+   1780-~1840px, and v1's narrow band (374px) cleared 861-1099px by only
+   ~3-5px and was ~55px SHORT at 801-860px. The five bands below fix all
+   of that. Breakpoints sit ABOVE the measured thresholds (DejaVu is wider
+   than system-ui, so true thresholds run lower; the margin also covers
+   the dark-mode "Light mode" label, +1 char): erring toward the larger
+   offset is safe (a little extra gap above a jumped-to section, never a
+   hidden heading). Clearance is +13 to +18px in every band.
+   Mobile (<=800px) is untouched: the inline media query already makes
+   the nav static and the aside static there.
+   ========================================================================== */
+
+/* --- Defect 2a: breadcrumbs are NOT a sticky bar ---------------------------
+   .lpa-crumbs is a <nav>, so it inherited position:sticky;top:0,
+   background:#142740, display:flex and z-index:2 from the generic inline
+   `nav` rules. It is meant to sit in normal flow under the top bar
+   ("Breadcrumbs (inside chapters, under the top bar)"). Reset exactly the
+   inherited properties that made it a second sticky dark bar. */
+.lpa-crumbs {
+  position: static;
+  display: block;
+  background: transparent;
+}
+
+/* --- Defect 2b: scroll offsets must clear the whole sticky top bar --------
+   Ultra-wide desktop (>=1900px): bar is 3 rows, ~195px tall. */
+@media (min-width: 1900px) {
+  .section { scroll-margin-top: 212px; }
+  .study-home, .study-anchor { scroll-margin-top: 212px; }
+  aside { top: 208px; max-height: calc(100vh - 224px); }
+}
+/* Wide desktop (1700-1899px): row 1 wraps to 2 lines, bar ~249-253px. */
+@media (min-width: 1700px) and (max-width: 1899px) {
+  .section { scroll-margin-top: 266px; }
+  .study-home, .study-anchor { scroll-margin-top: 266px; }
+  aside { top: 262px; max-height: calc(100vh - 278px); }
+}
+/* Mid desktop (1400-1699px): row 1 in 2 lines + .lpa-navrow in 2 rows,
+   bar ~314px. This is the band v1 left ~42-50px short. */
+@media (min-width: 1400px) and (max-width: 1699px) {
+  .section { scroll-margin-top: 330px; }
+  .study-home, .study-anchor { scroll-margin-top: 330px; }
+  aside { top: 326px; max-height: calc(100vh - 342px); }
+}
+/* Lower-mid desktop (880-1399px): row 1 in 3 lines + .lpa-navrow in
+   2 rows, bar ~368-371px. v1's 374px cleared this by only ~3-5px. */
+@media (min-width: 880px) and (max-width: 1399px) {
+  .section { scroll-margin-top: 386px; }
+  .study-home, .study-anchor { scroll-margin-top: 386px; }
+  aside { top: 382px; max-height: calc(100vh - 398px); }
+}
+/* Narrow desktop (801-879px): .lpa-navrow takes a 3rd row as well,
+   bar ~429px. v1's 374px was ~55px short here. */
+@media (min-width: 801px) and (max-width: 879px) {
+  .section { scroll-margin-top: 446px; }
+  .study-home, .study-anchor { scroll-margin-top: 446px; }
+  aside { top: 442px; max-height: calc(100vh - 458px); }
+}

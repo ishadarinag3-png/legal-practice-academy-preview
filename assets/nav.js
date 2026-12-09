@@ -126,9 +126,25 @@
        showChapterWrapped (replaceState before pushState), so Back restores
        it. popstate NEVER writes to history: at popstate time the browser
        has already moved to the new entry, so writing would corrupt the
-       entry just entered. The study wrapper preserves history.state when
-       it strips the hash (it must never write null).
-     - popstate restores the chapter + scroll position from the entry.
+       entry just entered. The study wrapper no longer strips the hash
+       (it used to rewrite the destination entry's URL to '/' mid-popstate).
+     - history.scrollRestoration is 'manual': with the default ('auto')
+       the browser restores, AFTER the popstate handler runs, the scroll
+       position it recorded when the entry was left — the position from
+       before showChapter scrolled to the top — overwriting the handler's
+       scrollTo. 'manual' makes the handler authoritative.
+     - A hash navigation (section link, syllabus button, study-home link)
+       creates an entry whose state is a stale clone of the entry left
+       behind, or no state at all. The hashchange listener below stamps
+       such an entry with the chapter actually displayed and the scroll
+       position route() just set — but never re-stamps an entry whose
+       state already agrees with what is displayed, because that is a
+       real Back/Forward traversal and re-sequencing it would corrupt
+       the Forward count.
+     - popstate fires BEFORE hashchange, so a hash navigation's popstate
+       reaches this handler first, with no (or stale) state. The fallback
+       below therefore derives the chapter from the URL ('#chapterN' or
+       a section '#cN-...') and leaves the scroll to route().
      - A sequence number in each entry tells Back from Forward, so the
        Forward button can be enabled/disabled honestly.
      ======================================================================== */
@@ -158,10 +174,21 @@
     var fromY = window.scrollY || 0;
     prevShow(n); // study wrapper -> original (scrolls to top, saves last chapter)
     if (push) {
-      // The study wrapper may have cleared the hash on the entry we are
-      // leaving; restore that entry with the scroll position we left at.
+      // Re-stamp the entry being left with the scroll position we left
+      // at. Keep its URL exactly as it is (a section hash such as
+      // '#c5-3' stays, so Back returns to that section; a plain chapter
+      // hash already equals urlFor(from); Home has no hash, so urlFor
+      // supplies the bare path). Never clear the hash here: the entry's
+      // URL is part of what Back restores.
+      // Home is the exception: the bare Home entry always restores to
+      // the top (the live check flags Home returning mid-page, at the
+      // directory where the clicked card sits, as a defect — Home is a
+      // landing page, not a reading position). A Home entry reached via
+      // a home-section hash ('#study-phase-1', …) keeps its scroll, so
+      // Back returns to that section.
+      var leaveY = (from === 0 && !location.hash) ? 0 : fromY;
       try {
-        history.replaceState({ chapter: from, scrollY: fromY, seq: lastSeq }, '', urlFor(from));
+        history.replaceState({ chapter: from, scrollY: leaveY, seq: lastSeq }, '', location.hash || urlFor(from));
       } catch (e) { /* ignore */ }
       seq += 1; lastSeq = seq;
       try { history.pushState({ chapter: n, scrollY: 0, seq: seq }, '', urlFor(n)); } catch (e) { /* ignore */ }
@@ -174,7 +201,7 @@
 
   window.addEventListener('popstate', function (e) {
     var st = (e && e.state) || null;
-    var target = 0, y = 0;
+    var target = 0, y = 0, hasY = true;
     if (st && Number.isInteger(st.chapter)) {
       target = st.chapter; y = st.scrollY || 0;
       if (typeof st.seq === 'number') {
@@ -183,15 +210,75 @@
         lastSeq = st.seq; seq = st.seq;
       }
     } else {
-      var m = /^#chapter(\d+)$/.exec(location.hash || '');
-      target = m ? Number(m[1]) : 0;
+      // Unstamped entry. A hash navigation's popstate fires BEFORE its
+      // hashchange, so the new entry may carry no state yet (or, where
+      // the browser clones state, the stale state of the entry left
+      // behind). Derive the chapter from the URL: '#chapterN', or a
+      // section hash '#cN-...' inside chapter N. A bare URL is Home,
+      // as before. Any other hash: leave the display alone — route()
+      // (hashchange, next) owns it. There is no saved scroll here, so
+      // do not scrollTo: route() positions the scroll right after.
+      var m = /^#(?:chapter(\d+)|c(\d+)-)/.exec(location.hash || '');
+      if (!m) {
+        if (location.hash) return;
+        target = 0;
+      } else {
+        target = Number(m[1] || m[2]);
+        hasY = false;
+      }
     }
     suppressPush = true;
     try { showChapterWrapped(target, { push: false }); }
     finally { suppressPush = false; }
-    window.scrollTo(0, y); // restore the saved position (showChapter scrolled to top)
+    if (hasY) window.scrollTo(0, y); // restore the saved position (showChapter scrolled to top)
     updateNavUI();
   });
+
+  // Stamp entries created by hash navigations (section links, syllabus
+  // buttons, study-home links, deep-link hash changes). Such an entry
+  // starts life with no state, or with a stale clone of the entry left
+  // behind, so Back/Forward from it would restore the wrong chapter or
+  // scroll, and the Forward button would miscount (the clone reuses the
+  // previous entry's seq). This listener runs after the study wrapper's
+  // route() (registered first), so the chapter is already the one
+  // displayed. Never re-stamp an entry whose state already agrees with
+  // what is displayed: that is a real Back/Forward traversal, and giving
+  // it a fresh seq would corrupt the Forward count.
+  // The stamped scroll is the INTENDED destination, not the live
+  // window.scrollY: scrolls here are smooth (html { scroll-behavior:
+  // smooth } unless reduced motion), so at hashchange time the scroll is
+  // still mid-flight from the departure point. The destination is the
+  // hash target's document position, less its scroll-margin-top — the
+  // position route()'s scrollIntoView lands on. A restoring scrollTo to
+  // that value agrees with route(), which re-scrolls to the same target
+  // on the way back anyway.
+  window.addEventListener('hashchange', function () {
+    var st = null;
+    try { st = history.state; } catch (e) { /* ignore */ }
+    var n = currentChapter();
+    if (st && Number.isInteger(st.chapter) && st.chapter === n && st.seq === lastSeq) return;
+    var y = window.scrollY || 0;
+    try {
+      var t = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+      if (t) {
+        var mg = 0;
+        try { mg = parseFloat(window.getComputedStyle(t).scrollMarginTop) || 0; } catch (e2) { /* ignore */ }
+        y = Math.max(0, Math.round(t.getBoundingClientRect().top + (window.scrollY || 0) - mg));
+      }
+    } catch (e) { /* ignore */ }
+    seq += 1; lastSeq = seq;
+    try { history.replaceState({ chapter: n, scrollY: y, seq: seq }, '', location.href); } catch (e) { /* ignore */ }
+    forwardCount = 0; // a new entry truncates anything ahead of it
+    navDepth += 1;
+    updateNavUI();
+  });
+
+  /* Scroll restoration is ours, not the browser's: with the default
+     ('auto') the browser restores, AFTER the popstate handler runs, the
+     scroll position it recorded when the entry was left — the position
+     from before showChapter scrolled to the top — overwriting the
+     handler's scrollTo. 'manual' makes the handler authoritative. */
+  try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { /* ignore */ }
 
   /* Initial entry: tag it so Back/Forward can tell entries apart. */
   try {
